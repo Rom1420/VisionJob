@@ -102,7 +102,7 @@ export function Landing() {
                 Importer mon CV
               </button>
               <button
-                onClick={() => navigate("/questionnaire")}
+                onClick={() => navigate("/upload?mode=manual")}
                 className="px-8 h-[44px] border-2 border-white text-white rounded-lg hover:bg-white/10 transition-colors"
               >
                 Créer mon profil

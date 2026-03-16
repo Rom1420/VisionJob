@@ -7,6 +7,8 @@ export interface UserProfile {
   experience: number;
   education: string;
   consentGiven: boolean;
+  selectedSkills?: string[];
+  selectedTasks?: string[];
 }
 
 export interface UserState {
