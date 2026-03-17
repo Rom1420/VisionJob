@@ -769,6 +769,24 @@ export function getAllJobSuggestions(): { label: string; keywords: string[] }[] 
   return profiles.map((p) => ({ label: p.label, keywords: p.keywords }));
 }
 
+export function getAllSkills(): SkillDef[] {
+  const seen = new Set<string>();
+  return profiles.flatMap((p) => p.skills).filter((s) => {
+    if (seen.has(s.id)) return false;
+    seen.add(s.id);
+    return true;
+  });
+}
+
+export function getAllTasks(): Task[] {
+  const seen = new Set<string>();
+  return profiles.flatMap((p) => p.tasks).filter((t) => {
+    if (seen.has(t.name)) return false;
+    seen.add(t.name);
+    return true;
+  });
+}
+
 export function findProfile(jobTitle: string): JobProfile {
   if (!jobTitle) return defaultProfile;
   const lower = jobTitle.toLowerCase();
