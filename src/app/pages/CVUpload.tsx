@@ -1,10 +1,10 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import { Upload, FileText, Loader2, ShieldCheck, CheckSquare, Square } from "lucide-react";
+import { Upload, FileText, Loader2, ShieldCheck, CheckSquare } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { Navbar } from "../components/Navbar";
 import { useUser } from "../context/UserContext";
-import { findProfile } from "../../data/jobProfiles";
+import { findProfile, getAllJobSuggestions, getAllSkills, getAllTasks } from "../../data/jobProfiles";
 
 export function CVUpload() {
   const navigate = useNavigate();
@@ -26,7 +26,44 @@ export function CVUpload() {
   });
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
   const [selectedTasks, setSelectedTasks] = useState<string[]>([]);
+  const [customSkills, setCustomSkills] = useState<{ id: string; label: string; risk: "transferable" }[]>([]);
+  const [customTasks, setCustomTasks] = useState<{ name: string; time: string; risk: "medium"; status: string }[]>([]);
   const [showCVSection, setShowCVSection] = useState(false);
+  const [skillsBlockOverflow, setSkillsBlockOverflow] = useState<"hidden" | "visible">("hidden");
+
+  // Autocomplete states
+  const [jobQuery, setJobQuery] = useState("");
+  const [showJobSuggestions, setShowJobSuggestions] = useState(false);
+  const [skillQuery, setSkillQuery] = useState("");
+  const [showSkillSuggestions, setShowSkillSuggestions] = useState(false);
+  const [taskQuery, setTaskQuery] = useState("");
+  const [showTaskSuggestions, setShowTaskSuggestions] = useState(false);
+  const jobRef = useRef<HTMLDivElement>(null);
+  const skillRef = useRef<HTMLDivElement>(null);
+  const taskRef = useRef<HTMLDivElement>(null);
+
+  const allJobSuggestions = getAllJobSuggestions();
+  const allSkills = getAllSkills();
+  const allTasks = getAllTasks();
+
+  const filteredJobSuggestions = jobQuery.trim()
+    ? allJobSuggestions.filter(
+        (s) =>
+          s.label.toLowerCase().includes(jobQuery.toLowerCase()) ||
+          s.keywords.some((k) => k.includes(jobQuery.toLowerCase()))
+      )
+    : allJobSuggestions;
+
+  // Close dropdowns on outside click
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (jobRef.current && !jobRef.current.contains(e.target as Node)) setShowJobSuggestions(false);
+      if (skillRef.current && !skillRef.current.contains(e.target as Node)) setShowSkillSuggestions(false);
+      if (taskRef.current && !taskRef.current.contains(e.target as Node)) setShowTaskSuggestions(false);
+    }
+    document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, []);
 
   const matchedProfile = formData.job.trim() ? findProfile(formData.job) : null;
 
@@ -38,6 +75,8 @@ export function CVUpload() {
       setSelectedSkills([]);
       setSelectedTasks([]);
     }
+    setCustomSkills([]);
+    setCustomTasks([]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formData.job]);
 
@@ -214,14 +253,47 @@ export function CVUpload() {
 
                 <div>
                   <label className="block mb-2 text-gray-700">Poste actuel</label>
-                  <input
-                    type="text"
-                    value={formData.job}
-                    onChange={(e) => setFormData({ ...formData, job: e.target.value })}
-                    placeholder="Ex: Développeur Full Stack, Comptable, Infirmier..."
-                    className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
-                    required
-                  />
+                  <div ref={jobRef} className="relative">
+                    <input
+                      type="text"
+                      value={jobQuery || formData.job}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setJobQuery(val);
+                        setFormData({ ...formData, job: val });
+                        setShowJobSuggestions(true);
+                      }}
+                      onFocus={() => setShowJobSuggestions(true)}
+                      placeholder="Ex: Développeur, Comptable, Infirmier..."
+                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
+                      required
+                    />
+                    <AnimatePresence>
+                      {showJobSuggestions && filteredJobSuggestions.length > 0 && (
+                        <motion.ul
+                          initial={{ opacity: 0, y: -4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          transition={{ duration: 0.15 }}
+                          className="absolute z-20 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg overflow-hidden"
+                        >
+                          {filteredJobSuggestions.map((s) => (
+                            <li
+                              key={s.label}
+                              onMouseDown={() => {
+                                setFormData({ ...formData, job: s.label });
+                                setJobQuery(s.label);
+                                setShowJobSuggestions(false);
+                              }}
+                              className="px-4 py-2.5 cursor-pointer hover:bg-blue-50 text-gray-700 text-sm"
+                            >
+                              {s.label}
+                            </li>
+                          ))}
+                        </motion.ul>
+                      )}
+                    </AnimatePresence>
+                  </div>
                 </div>
 
                 {/* Skills & Tasks selection — only visible when a job is entered */}
@@ -232,7 +304,9 @@ export function CVUpload() {
                       initial={{ opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: "auto" }}
                       exit={{ opacity: 0, height: 0 }}
-                      className="overflow-hidden"
+                      style={{ overflow: skillsBlockOverflow }}
+                      onAnimationStart={() => setSkillsBlockOverflow("hidden")}
+                      onAnimationComplete={() => setSkillsBlockOverflow("visible")}
                     >
                       <div className="border border-blue-100 rounded-xl bg-blue-50/40 p-5 space-y-5">
                         <div className="flex items-center gap-2">
@@ -249,52 +323,87 @@ export function CVUpload() {
                           <p className="text-sm font-medium text-gray-700 mb-3">
                             Compétences
                             <span className="ml-2 text-xs text-gray-400 font-normal">
-                              {selectedSkills.length}/{matchedProfile.skills.length} sélectionnées
+                              {selectedSkills.length} sélectionnée{selectedSkills.length > 1 ? "s" : ""}
                             </span>
                           </p>
-                          <div className="flex flex-wrap gap-2">
-                            {matchedProfile.skills.map((skill) => {
-                              const isSelected = selectedSkills.includes(skill.id);
-                              const riskColor =
-                                skill.risk === "low"
-                                  ? "border-green-300 text-green-700 bg-green-50"
-                                  : skill.risk === "medium"
-                                  ? "border-orange-300 text-orange-700 bg-orange-50"
-                                  : skill.risk === "high"
-                                  ? "border-red-300 text-red-700 bg-red-50"
-                                  : "border-purple-300 text-purple-700 bg-purple-50";
-                              const selectedColor =
-                                skill.risk === "low"
-                                  ? "border-green-500 bg-green-100 text-green-800"
-                                  : skill.risk === "medium"
-                                  ? "border-orange-500 bg-orange-100 text-orange-800"
-                                  : skill.risk === "high"
-                                  ? "border-red-500 bg-red-100 text-red-800"
+                          {/* Selected chips */}
+                          {selectedSkills.length > 0 && (
+                            <div className="flex flex-wrap gap-2 mb-3">
+                              {[...allSkills, ...customSkills].filter((s) => selectedSkills.includes(s.id)).map((skill) => {
+                                const chipColor =
+                                  skill.risk === "low" ? "border-green-500 bg-green-100 text-green-800"
+                                  : skill.risk === "medium" ? "border-orange-500 bg-orange-100 text-orange-800"
+                                  : skill.risk === "high" ? "border-red-500 bg-red-100 text-red-800"
                                   : "border-purple-500 bg-purple-100 text-purple-800";
-                              return (
-                                <button
-                                  key={skill.id}
-                                  type="button"
-                                  onClick={() =>
-                                    setSelectedSkills((prev) =>
-                                      isSelected
-                                        ? prev.filter((id) => id !== skill.id)
-                                        : [...prev, skill.id]
-                                    )
-                                  }
-                                  className={`px-3 py-1.5 rounded-full border text-sm font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
-                                    isSelected ? selectedColor : `${riskColor} opacity-60`
-                                  }`}
+                                return (
+                                  <span key={skill.id} className={`inline-flex items-center gap-1 px-3 py-1 rounded-full border text-sm font-medium ${chipColor}`}>
+                                    {skill.label}
+                                    <button type="button" onClick={() => setSelectedSkills((p) => p.filter((id) => id !== skill.id))} className="ml-1 hover:opacity-70">×</button>
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+                          {/* Autocomplete input */}
+                          <div ref={skillRef} className="relative">
+                            <input
+                              type="text"
+                              value={skillQuery}
+                              onChange={(e) => { setSkillQuery(e.target.value); setShowSkillSuggestions(true); }}
+                              onFocus={() => setShowSkillSuggestions(true)}
+                              placeholder="Rechercher ou ajouter une compétence..."
+                              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
+                            />
+                            <AnimatePresence>
+                              {showSkillSuggestions && (
+                                <motion.ul
+                                  initial={{ opacity: 0, y: -4 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  exit={{ opacity: 0, y: -4 }}
+                                  transition={{ duration: 0.15 }}
+                                  className="absolute z-30 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto"
                                 >
-                                  {isSelected ? (
-                                    <CheckSquare className="w-3.5 h-3.5" />
-                                  ) : (
-                                    <Square className="w-3.5 h-3.5" />
+                                  {[...allSkills, ...customSkills]
+                                    .filter((s) => !selectedSkills.includes(s.id) && s.label.toLowerCase().includes(skillQuery.toLowerCase()))
+                                    .map((skill) => {
+                                      const riskBadge =
+                                        skill.risk === "low" ? "bg-green-100 text-green-700"
+                                        : skill.risk === "medium" ? "bg-orange-100 text-orange-700"
+                                        : skill.risk === "high" ? "bg-red-100 text-red-700"
+                                        : "bg-purple-100 text-purple-700";
+                                      return (
+                                        <li
+                                          key={skill.id}
+                                          onMouseDown={() => { setSelectedSkills((p) => [...p, skill.id]); setSkillQuery(""); setShowSkillSuggestions(false); }}
+                                          className="flex items-center justify-between px-4 py-2.5 cursor-pointer hover:bg-blue-50 text-sm"
+                                        >
+                                          <span className="text-gray-700">{skill.label}</span>
+                                          <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${riskBadge}`}>{skill.risk}</span>
+                                        </li>
+                                      );
+                                    })}
+                                  {skillQuery.trim() && ![...allSkills, ...customSkills].some((s) => s.label.toLowerCase() === skillQuery.trim().toLowerCase()) && (
+                                    <li
+                                      onMouseDown={() => {
+                                        const id = `custom_${skillQuery.trim().toLowerCase().replace(/\s+/g, "_")}`;
+                                        const newSkill = { id, label: skillQuery.trim(), risk: "transferable" as const };
+                                        setCustomSkills((p) => [...p, newSkill]);
+                                        setSelectedSkills((p) => [...p, id]);
+                                        setSkillQuery("");
+                                        setShowSkillSuggestions(false);
+                                      }}
+                                      className="flex items-center gap-2 px-4 py-2.5 cursor-pointer hover:bg-blue-50 text-sm text-[#3B82F6] border-t border-gray-100"
+                                    >
+                                      <span className="font-medium">+ Ajouter</span>
+                                      <span className="text-gray-700">« {skillQuery.trim()} »</span>
+                                    </li>
                                   )}
-                                  {skill.label}
-                                </button>
-                              );
-                            })}
+                                  {!skillQuery.trim() && [...allSkills, ...customSkills].filter((s) => !selectedSkills.includes(s.id)).length === 0 && (
+                                    <li className="px-4 py-2.5 text-sm text-gray-400">Toutes les compétences sont sélectionnées</li>
+                                  )}
+                                </motion.ul>
+                              )}
+                            </AnimatePresence>
                           </div>
                         </div>
 
@@ -303,52 +412,94 @@ export function CVUpload() {
                           <p className="text-sm font-medium text-gray-700 mb-3">
                             Tâches
                             <span className="ml-2 text-xs text-gray-400 font-normal">
-                              {selectedTasks.length}/{matchedProfile.tasks.length} sélectionnées
+                              {selectedTasks.length} sélectionnée{selectedTasks.length > 1 ? "s" : ""}
                             </span>
                           </p>
-                          <div className="space-y-2">
-                            {matchedProfile.tasks.map((task) => {
-                              const isSelected = selectedTasks.includes(task.name);
-                              const riskBadge =
-                                task.risk === "low"
-                                  ? "bg-green-100 text-green-700"
-                                  : task.risk === "medium"
-                                  ? "bg-orange-100 text-orange-700"
+                          {/* Selected task chips */}
+                          {selectedTasks.length > 0 && (
+                            <div className="space-y-1.5 mb-3">
+                              {[...allTasks, ...customTasks].filter((t) => selectedTasks.includes(t.name)).map((task) => {
+                                const riskBadge =
+                                  task.risk === "low" ? "bg-green-100 text-green-700"
+                                  : task.risk === "medium" ? "bg-orange-100 text-orange-700"
                                   : "bg-red-100 text-red-700";
-                              return (
-                                <button
-                                  key={task.name}
-                                  type="button"
-                                  onClick={() =>
-                                    setSelectedTasks((prev) =>
-                                      isSelected
-                                        ? prev.filter((n) => n !== task.name)
-                                        : [...prev, task.name]
-                                    )
-                                  }
-                                  className={`w-full flex items-center justify-between px-4 py-2.5 rounded-lg border text-sm transition-all cursor-pointer ${
-                                    isSelected
-                                      ? "border-[#3B82F6] bg-white text-gray-800"
-                                      : "border-gray-200 bg-white/50 text-gray-400"
-                                  }`}
-                                >
-                                  <div className="flex items-center gap-2">
-                                    {isSelected ? (
+                                return (
+                                  <div key={task.name} className="flex items-center justify-between px-4 py-2.5 rounded-lg border border-[#3B82F6] bg-white text-sm">
+                                    <div className="flex items-center gap-2">
                                       <CheckSquare className="w-4 h-4 text-[#3B82F6] flex-shrink-0" />
-                                    ) : (
-                                      <Square className="w-4 h-4 text-gray-300 flex-shrink-0" />
-                                    )}
-                                    <span>{task.name}</span>
+                                      <span className="text-gray-800">{task.name}</span>
+                                    </div>
+                                    <div className="flex items-center gap-2 flex-shrink-0 ml-2">
+                                      <span className="text-xs text-gray-400">{task.time}</span>
+                                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${riskBadge}`}>{task.status}</span>
+                                      <button type="button" onClick={() => setSelectedTasks((p) => p.filter((n) => n !== task.name))} className="text-gray-400 hover:text-gray-600 ml-1">×</button>
+                                    </div>
                                   </div>
-                                  <div className="flex items-center gap-2 flex-shrink-0 ml-2">
-                                    <span className="text-xs text-gray-400">{task.time}</span>
-                                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${riskBadge}`}>
-                                      {task.status}
-                                    </span>
-                                  </div>
-                                </button>
-                              );
-                            })}
+                                );
+                              })}
+                            </div>
+                          )}
+                          {/* Autocomplete input */}
+                          <div ref={taskRef} className="relative">
+                            <input
+                              type="text"
+                              value={taskQuery}
+                              onChange={(e) => { setTaskQuery(e.target.value); setShowTaskSuggestions(true); }}
+                              onFocus={() => setShowTaskSuggestions(true)}
+                              placeholder="Rechercher ou ajouter une tâche..."
+                              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-[#3B82F6]"
+                            />
+                            <AnimatePresence>
+                              {showTaskSuggestions && (
+                                <motion.ul
+                                  initial={{ opacity: 0, y: -4 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  exit={{ opacity: 0, y: -4 }}
+                                  transition={{ duration: 0.15 }}
+                                  className="absolute z-30 left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto"
+                                >
+                                  {[...allTasks, ...customTasks]
+                                    .filter((t) => !selectedTasks.includes(t.name) && t.name.toLowerCase().includes(taskQuery.toLowerCase()))
+                                    .map((task) => {
+                                      const riskBadge =
+                                        task.risk === "low" ? "bg-green-100 text-green-700"
+                                        : task.risk === "medium" ? "bg-orange-100 text-orange-700"
+                                        : "bg-red-100 text-red-700";
+                                      return (
+                                        <li
+                                          key={task.name}
+                                          onMouseDown={() => { setSelectedTasks((p) => [...p, task.name]); setTaskQuery(""); setShowTaskSuggestions(false); }}
+                                          className="flex items-center justify-between px-4 py-2.5 cursor-pointer hover:bg-blue-50 text-sm"
+                                        >
+                                          <span className="text-gray-700">{task.name}</span>
+                                          <div className="flex items-center gap-2 flex-shrink-0">
+                                            <span className="text-xs text-gray-400">{task.time}</span>
+                                            <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${riskBadge}`}>{task.status}</span>
+                                          </div>
+                                        </li>
+                                      );
+                                    })}
+                                  {taskQuery.trim() && ![...allTasks, ...customTasks].some((t) => t.name.toLowerCase() === taskQuery.trim().toLowerCase()) && (
+                                    <li
+                                      onMouseDown={() => {
+                                        const newTask = { name: taskQuery.trim(), time: "—", risk: "medium" as const, status: "Non défini" };
+                                        setCustomTasks((p) => [...p, newTask]);
+                                        setSelectedTasks((p) => [...p, taskQuery.trim()]);
+                                        setTaskQuery("");
+                                        setShowTaskSuggestions(false);
+                                      }}
+                                      className="flex items-center gap-2 px-4 py-2.5 cursor-pointer hover:bg-blue-50 text-sm text-[#3B82F6] border-t border-gray-100"
+                                    >
+                                      <span className="font-medium">+ Ajouter</span>
+                                      <span className="text-gray-700">« {taskQuery.trim()} »</span>
+                                    </li>
+                                  )}
+                                  {!taskQuery.trim() && [...allTasks, ...customTasks].filter((t) => !selectedTasks.includes(t.name)).length === 0 && (
+                                    <li className="px-4 py-2.5 text-sm text-gray-400">Toutes les tâches sont sélectionnées</li>
+                                  )}
+                                </motion.ul>
+                              )}
+                            </AnimatePresence>
                           </div>
                         </div>
                       </div>
